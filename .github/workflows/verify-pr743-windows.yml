@@ -1,0 +1,43 @@
+name: Verify HatchZip PR 743 on Windows
+on:
+  push:
+    branches: [check/pr743-native-windows]
+permissions:
+  contents: read
+jobs:
+  gui-regression:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      SLINT_STYLE: fluent
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 7c4812438e9b08352352f8dfa5ebb9d3661f6511
+          persist-credentials: false
+      - name: Test and capture the Swedish and Russian warning in both themes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git rev-parse HEAD
+          $shots = Join-Path $env:RUNNER_TEMP 'hatchzip-743-shots'
+          New-Item -ItemType Directory -Path $shots | Out-Null
+          $env:HATCHZIP_GUI_SHOTS = $shots
+          cargo test --locked -p hatchzip-gui --test ui windows_end_to_end -- --exact --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "UI regression failed: $LASTEXITCODE" }
+          foreach ($theme in @('light','dark')) {
+            foreach ($lang in @('sv','ru')) {
+              $shot = Join-Path $shots "$theme-names-blocked-$lang.png"
+              if (-not (Test-Path $shot)) { throw "Missing screenshot $theme/$lang" }
+            }
+          }
+      - name: Run native GUI tests
+        run: cargo test --locked -p hatchzip-gui
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-743-warning-screenshots
+          path: ${{ runner.temp }}/hatchzip-743-shots/*-names-blocked-*.png
+          retention-days: 7
+          if-no-files-found: warn
