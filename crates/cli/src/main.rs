@@ -507,11 +507,15 @@ fn run(mut command: Command) -> Result<u8> {
             only,
             exclude,
             skip_damaged,
+            rename_trailing,
             salvage,
             wait_for_space,
             writers,
             progress_json: _,
         } => {
+            if rename_trailing {
+                hatchzip_core::renames::rename_trailing();
+            }
             if salvage && target.parts {
                 bail!(
                     "--salvage reads one cut-off ZIP and cannot be combined with --parts. \
@@ -2870,6 +2874,7 @@ fn extract_stdin(command: Command) -> Result<u8> {
         only,
         exclude,
         skip_damaged,
+        rename_trailing,
         salvage,
         wait_for_space,
         writers,
@@ -2890,6 +2895,7 @@ fn extract_stdin(command: Command) -> Result<u8> {
         (!only.is_empty(), "--only"),
         (!exclude.is_empty(), "--exclude"),
         (skip_damaged, "--skip-damaged"),
+        (rename_trailing, "--rename-trailing"),
         (salvage, "--salvage"),
         (wait_for_space.is_some(), "--wait-for-space"),
         // Files from a pipe are written one at a time as they arrive.
@@ -3678,6 +3684,26 @@ fn chosen(
     }
 }
 
+/// Names what is written under another name than the archive's, before the run
+/// is confirmed.
+fn report_renamed(job: &Job) {
+    const SHOWN: usize = 20;
+    let changes: Vec<_> = job.renamed.changes().collect();
+    for (from, to) in changes.iter().take(SHOWN) {
+        say!(
+            "  {DIM}note: '{}' is written as '{}'{DIM:#}",
+            from.display(),
+            to.display()
+        );
+    }
+    if changes.len() > SHOWN {
+        say!(
+            "  {DIM}note: {} more names are changed the same way{DIM:#}",
+            changes.len() - SHOWN
+        );
+    }
+}
+
 fn extract(
     archive: &Path,
     output: Option<PathBuf>,
@@ -3775,6 +3801,7 @@ fn extract(
                 job.plan_skipping_damaged();
             }
             let plan = report_short(&job, &journal.output, Some(&journal), keep_free, keep)?;
+            report_renamed(&job);
             if !plan.fits {
                 return Ok(Ended::Full {
                     code: EXIT_NO_SPACE,
@@ -3849,6 +3876,7 @@ fn extract(
                 job.plan_skipping_damaged();
             }
             let plan = report_short(&job, &out, None, keep_free, opts.keep)?;
+            report_renamed(&job);
             if !plan.fits {
                 return no_space;
             }

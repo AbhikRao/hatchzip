@@ -151,6 +151,12 @@ The file has a ZIP name but does not start like a ZIP archive, and has no ZIP en
 
 The file starts like a ZIP archive, but its index (the central directory at the end) is missing or damaged, usually because the download stopped early. Nothing was modified. Download it again if possible. Otherwise run `hatchzip extract --salvage ARCHIVE`: it reads the archive from the front, writes every entry that is complete and whose checksum matches, lists the rest on screen and in `hatchzip-damaged-entries.txt` in the output folder, and exits with status 6. The archive is only read, never modified.
 
+## A name ending in a dot or space
+
+> 'Photos /a.json' cannot be created at this location: Windows removes a trailing dot or space from names
+
+The archive was made on a system that allows such a name, as some Google Takeout exports are. Nothing was modified. Run `hatchzip extract --rename-trailing ARCHIVE` to write each dot and space a name ends in as `_` (`Photos ` becomes `Photos_`). If the archive already has that name, ` (2)` is added. The names are listed before you confirm, and a resumed run keeps them without the option. The desktop app does not offer this yet.
+
 ## Names that differ only in case
 
 > 'A.txt' and 'a.txt' differ only in case, and DIR is not known to keep such names apart; extraction refused. Extract to a folder on a case-sensitive filesystem, or with another program

@@ -1,7 +1,8 @@
 //! Entries extracted under another name, where the output's system refuses
 //! the archive's own: on Android, a name with `: ? * " | \ < >` or a control
 //! character, one ending in a dot, or one too long (`platform::safe_name`). Other systems rename
-//! nothing and refuse such names before the archive is touched, as before.
+//! nothing and refuse such names before the archive is touched, unless
+//! [`rename_trailing`] asks for `_` in place of the dots and spaces a name ends in.
 //!
 //! The names are chosen once, from every entry of the whole archive, when an
 //! extraction begins, and the journal keeps them: a tar no longer lists the
@@ -12,6 +13,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, bail};
 
@@ -19,10 +21,39 @@ use crate::archive::{Kind, Unit};
 use crate::fsutil::fold_name;
 use crate::platform;
 
+/// Set by [`rename_trailing`].
+static TRAILING: AtomicBool = AtomicBool::new(false);
+
+/// Has every extraction this process begins from now on write a name that ends
+/// in dots or spaces with `_` in place of each. Windows can't create such a
+/// name. A run keeps the names it began with in its journal, so resuming or
+/// restoring it needs no call.
+pub fn rename_trailing() {
+    TRAILING.store(true, Ordering::Relaxed);
+}
+
+/// `name` with `_` for each dot and space it ends in, numbered from the second
+/// try on; `None` when it ends in neither.
+fn trimmed(name: &str, n: u32) -> Option<String> {
+    let kept = name.trim_end_matches(['.', ' ']);
+    if kept.len() == name.len() {
+        return None;
+    }
+    let under = "_".repeat(name.len() - kept.len());
+    Some(match n {
+        1 => format!("{kept}{under}"),
+        _ => format!("{kept}{under} ({n})"),
+    })
+}
+
 /// Whether an entry may have `name` as one part of its path: the output
-/// takes it as it is, or the platform gives it one the output takes.
+/// takes it as it is, or it can be given one the output takes.
 pub(crate) fn takes(name: &str) -> bool {
-    platform::name_problem(name).is_none() || platform::safe_name(name, 1).is_some()
+    platform::name_problem(name).is_none()
+        || platform::safe_name(name, 1).is_some()
+        // Without `rename_trailing`, refused with every other name once the
+        // units are checked, so a resume reads the names a run began with.
+        || trimmed(name, 1).is_some_and(|n| platform::name_problem(&n).is_none())
 }
 
 /// For each path in the archive whose last name the output can't hold, the
@@ -38,15 +69,22 @@ impl Renames {
     /// be one of them or another renamed one, compared without case, since
     /// shared storage may fold it.
     pub(crate) fn plan(units: &[Unit]) -> Self {
+        let trailing = TRAILING.load(Ordering::Relaxed);
         // Where the platform renames nothing, as on the desktop, there is
-        // nothing to look at.
-        if platform::safe_name("x.", 1).is_none() {
+        // nothing to look at unless asked.
+        if !trailing && platform::safe_name("x.", 1).is_none() {
             return Self::default();
         }
+        let ends = |n: &str| trimmed(n, 1).filter(|_| trailing);
         Self::plan_with(
             units,
-            |n| platform::name_problem(n).is_some(),
-            platform::safe_name,
+            |n| platform::name_problem(n).is_some() || ends(n).is_some(),
+            |name, n| match ends(name) {
+                // Android's other rules apply to what is left.
+                Some(t) if platform::name_problem(&t).is_some() => platform::safe_name(&t, n),
+                Some(_) => trimmed(name, n),
+                None => platform::safe_name(name, n),
+            },
         )
     }
 

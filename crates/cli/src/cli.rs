@@ -440,6 +440,11 @@ pub enum Command {
         /// archive like the rest, so no other program can try them again
         #[arg(long, conflicts_with_all = ["replace", "skip_existing", "keep_both"])]
         skip_damaged: bool,
+        /// Write a file or folder whose name ends in a dot or space, which
+        /// Windows cannot create, with _ in place of each (`Photos ` becomes
+        /// `Photos_`)
+        #[arg(long)]
+        rename_trailing: bool,
         /// Recover the complete entries of a ZIP whose end is missing or
         /// whose index is damaged, such as a download that stopped early.
         /// The archive is only read, as with --keep-archive
@@ -450,6 +455,7 @@ pub enum Command {
                 "skip_existing",
                 "keep_both",
                 "skip_damaged",
+                "rename_trailing",
                 "only",
                 "exclude",
                 "nested",
